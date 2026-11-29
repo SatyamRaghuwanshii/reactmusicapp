@@ -12,17 +12,18 @@ import { RiEqualizer2Fill } from "react-icons/ri";
 import PlayerProgress from "./PlayerProgress";
 import VolumeBar from "./VolumeBar";
 import ExpandedPlayer from "./ExpandedPlayer";
+import { recordSongPlay } from "../../services/libraryStorage";
 
 const svgs =
     "text-white/[0.47] text-[22px] sm:text-[26px] cursor-pointer hover:text-white transition-colors";
 
 const Player = ({
-    song,
     queue,
     currentSong,
     setCurrentSong,
 }) => {
     const audioRef = useRef(null);
+    const compactPlayerRef = useRef(null);
     const volumeTimerRef = useRef(null);
 
     const [isPlaying, setIsPlaying] = useState(false);
@@ -129,6 +130,11 @@ const Player = ({
         }
     };
 
+    const handleAudioPlay = () => {
+        setIsPlaying(true);
+        recordSongPlay(currentSong?.id);
+    };
+
     // --------------------------------
     // Next
     // --------------------------------
@@ -188,7 +194,7 @@ const Player = ({
             <audio
                 ref={audioRef}
                 src={currentSong?.downloadUrl?.[4]?.url}
-                onPlay={() => setIsPlaying(true)}
+                onPlay={handleAudioPlay}
                 onPause={() => setIsPlaying(false)}
                 onTimeUpdate={handleProgress}
                 onEnded={handleNext}
@@ -254,21 +260,23 @@ const Player = ({
 
                         {/* PLAYER */}
 
-                        {isExpanded ? (
-                            <PlayerProgress
-                                onExpand={() => setIsExpanded(false)}
-                                song={currentSong}
-                                progress={progress}
-                                audioRef={audioRef}
-                            />
-                        ) : (
+                        <PlayerProgress
+                            compactRef={compactPlayerRef}
+                            isVisible={isExpanded}
+                            onExpand={() => setIsExpanded(false)}
+                            song={currentSong}
+                            progress={progress}
+                            audioRef={audioRef}
+                        />
+
+                        {!isExpanded && (
                             <ExpandedPlayer
                                 song={currentSong}
                                 progress={progress}
                                 audioRef={audioRef}
                                 isPlaying={isPlaying}
-                                setIsPlaying={setIsPlaying}
-                                setIsExpanded={setIsExpanded}
+                                compactPlayerRef={compactPlayerRef}
+                                onCollapse={() => setIsExpanded(true)}
                                 queue={queue}
                                 setCurrentSong={setCurrentSong}
                                 handlePlayPause={handlePlayPause}

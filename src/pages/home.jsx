@@ -4,20 +4,27 @@ import Section from "../components/Home/Section";
 import HeroSection from "../components/Home/HeroSection";
 import QuickPickCard from "../components/Home/QuickPickCard";
 import { getSongsByArtistId, getAlbumById, getPlaylistById, getSongsById, trending } from "../services/MusicApi";
+import { getRecentlyPlayedSongIds, subscribeToLibraryChanges } from "../services/libraryStorage";
 
 
 const Home = ({ onSongClick, onQueue }) => {
 
     const [trendingSection, setTrendingSection] = useState([]);
+    const [recentlyPlayedSongs, setRecentlyPlayedSongs] = useState([]);
 
 
     useEffect(() => {
         const getTrendingSongs = async () => {
             try {
                 const response = await trending();
-                console.log("Now Trending", response);
-
-                setTrendingSection(response)
+                const items = Array.isArray(response)
+                    ? response
+                    : Array.isArray(response?.results)
+                        ? response.results
+                        : Array.isArray(response?.data?.results)
+                            ? response.data.results
+                            : [];
+                setTrendingSection(items);
 
             } catch (err) {
                 console.error("Failed to get trending songs", err);
@@ -27,12 +34,47 @@ const Home = ({ onSongClick, onQueue }) => {
         getTrendingSongs();
     }, []);
 
+    useEffect(() => {
+        let isCurrent = true;
+
+        const loadRecentlyPlayed = async () => {
+            const ids = getRecentlyPlayedSongIds();
+            if (!ids.length) {
+                if (isCurrent) setRecentlyPlayedSongs([]);
+                return;
+            }
+
+            try {
+                const response = await getSongsById(ids);
+                const songsById = new Map((response || []).map((song) => [String(song.id), song]));
+                const orderedSongs = ids.map((id) => songsById.get(String(id))).filter(Boolean);
+                if (isCurrent) setRecentlyPlayedSongs(orderedSongs);
+            } catch (error) {
+                console.error("Failed to load recently played songs", error);
+                if (isCurrent) setRecentlyPlayedSongs([]);
+            }
+        };
+
+        const unsubscribe = subscribeToLibraryChanges(loadRecentlyPlayed);
+        loadRecentlyPlayed();
+
+        return () => {
+            isCurrent = false;
+            unsubscribe();
+        };
+    }, []);
+
     const handleTrendingClick = async (item) => {
+        if (!item) return;
+
         try {
-            if (item.type === "song") {
+            const itemType = String(item.type).toLowerCase();
+
+            if (itemType === "song") {
                 const response = await getSongsById([item.id]);
 
                 const song = response?.[0];
+                if (!song) return;
 
                 const getArtistIds = (song) => {
                     const primaryArtists = song.artists?.primary || [];
@@ -90,12 +132,10 @@ const Home = ({ onSongClick, onQueue }) => {
 
                 const recommendedQueue = await createRecommendedQueue(song);
 
-                if (!song) return;
-
                 onSongClick(song, recommendedQueue);
             }
 
-            if (item.type === "playlist") {
+            if (itemType === "playlist") {
                 const playlist = await getPlaylistById(item.id);
 
                 const songs = playlist?.songs || [];
@@ -105,7 +145,7 @@ const Home = ({ onSongClick, onQueue }) => {
                 onSongClick(songs[0], songs);
             }
 
-            if (item.type === "album") {
+            if (itemType === "album") {
                 const album = await getAlbumById(item.id);
                 console.log(album)
                 const songs = album?.songs || [];
@@ -120,28 +160,9 @@ const Home = ({ onSongClick, onQueue }) => {
         }
     };
 
-    const quickPicks = [
-        {
-            id: "1",
-            name: "Boyfriend",
-            album: "P-POP CULTURE",
-            image: [
-                { url: "/src/assets/DhurandharPoster.jpg" },
-                { url: "/src/assets/DhurandharPoster.jpg" },
-                { url: "/src/assets/DhurandharPoster.jpg" }
-            ]
-        },
-        {
-            id: "2",
-            name: "For A Reason",
-            album: "P-POP CULTURE",
-            image: [
-                { url: "/src/assets/DhurandharPoster.jpg" },
-                { url: "/src/assets/DhurandharPoster.jpg" },
-                { url: "/src/assets/DhurandharPoster.jpg" }
-            ]
-        }
-    ];
+    const trendingSongs = trendingSection.filter(
+        (item) => String(item?.type).toLowerCase() === "song"
+    );
 
 
     return (
@@ -162,19 +183,21 @@ const Home = ({ onSongClick, onQueue }) => {
         >
 
             <HeroSection
-                onPlay={() => {
-                    if (quickPicks.length > 0) {
-                        onSongClick?.(quickPicks[0]);
-                    }
-                }}
+                songs={trendingSongs}
+                onPlay={handleTrendingClick}
             />
 
             <Section title="Quick Picks">
-                {quickPicks.map((song) => (
+                {recentlyPlayedSongs.length === 0 && (
+                    <p className="px-4 py-3 text-sm text-white/45">
+                        Songs you play will show up here.
+                    </p>
+                )}
+                {recentlyPlayedSongs.map((song) => (
                     <QuickPickCard
                         key={song.id}
                         song={song}
-                        onClick={() => onSongClick?.(song)}
+                        onClick={() => onSongClick?.(song, recentlyPlayedSongs)}
                     />
                 ))}
             </Section>

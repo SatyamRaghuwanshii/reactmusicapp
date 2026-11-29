@@ -6,9 +6,9 @@ import background from './assets/background.jpg'
 import Footer from './components/Others/Footer.jsx'
 import PageNav from './components/Navigation/pageNav.jsx'
 
-import { Route, Routes, useNavigate } from 'react-router-dom'
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 
-import Local from './pages/local.jsx'
+import Library from './pages/library.jsx'
 import Search from './pages/search.jsx'
 import Home from './pages/home.jsx'
 
@@ -102,9 +102,11 @@ const App = () => {
                 />
 
                 <Route
-                    path="/local"
-                    element={<Local />}
+                    path="/library"
+                    element={<Library onSongClick={playSong} />}
                 />
+
+                <Route path="/local" element={<Navigate to="/library" replace />} />
 
             </Routes>
 
@@ -119,7 +121,7 @@ const App = () => {
                 <div className="pointer-events-auto w-full flex justify-center">
 
                     <NowBar
-                        song={currentSong} queue={queue} currentSong={currentSong} setCurrentSong={setCurrentSong}
+                        queue={queue} currentSong={currentSong} setCurrentSong={setCurrentSong}
                     />
 
                 </div>

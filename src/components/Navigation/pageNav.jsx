@@ -28,7 +28,7 @@ const PageNav = () => {
             </NavLink>
 
             <NavLink
-                to="/local"
+                to="/library"
                 className={({ isActive }) =>
                     `px-5 py-2 rounded-full transition-all duration-200 ${
                         isActive
@@ -37,7 +37,7 @@ const PageNav = () => {
                     }`
                 }
             >
-                Local
+                Library
             </NavLink>
         </div>
     );

@@ -1,17 +1,34 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { IoHeart } from 'react-icons/io5'
+import { IoHeart, IoHeartOutline } from 'react-icons/io5'
 import { BsThreeDotsVertical } from 'react-icons/bs'
+import {
+    isSongLiked,
+    subscribeToLibraryChanges,
+    toggleLikedSong,
+} from '../../services/libraryStorage'
 
 const svgs =
     "text-white/[0.47] text-[22px] sm:text-[26px] cursor-pointer hover:text-white transition-colors"
 
-const PlayerProgress = ({ song, progress, audioRef, onExpand }) => {
+const PlayerProgress = ({ song, progress, audioRef, onExpand, compactRef, isVisible = true }) => {
     const [progressPreview, setProgressPreview] = useState(0)
     const titleContainerRef = useRef(null);
     const titleRef = useRef(null);
 
     const [isOverflowing, setIsOverflowing] = useState(false);
     const [scrollDistance, setScrollDistance] = useState(0);
+    const [liked, setLiked] = useState(() => isSongLiked(song?.id));
+
+    useEffect(() => {
+        const refreshLikedState = () => setLiked(isSongLiked(song?.id));
+        refreshLikedState();
+        return subscribeToLibraryChanges(refreshLikedState);
+    }, [song?.id]);
+
+    const handleLike = (event) => {
+        event.stopPropagation();
+        setLiked(toggleLikedSong(song?.id));
+    };
 
     useEffect(() => {
         const checkOverflow = () => {
@@ -51,7 +68,12 @@ const PlayerProgress = ({ song, progress, audioRef, onExpand }) => {
     }
 
     return (
-        <div onClick={onExpand} className="relative flex items-center h-[80%] w-[46%] sm:w-[38%] rounded-[15px] overflow-hidden px-2">
+        <div
+            ref={compactRef}
+            onClick={isVisible ? onExpand : undefined}
+            aria-hidden={!isVisible}
+            className={`relative flex items-center h-[80%] w-[46%] sm:w-[38%] rounded-[15px] overflow-hidden px-2 ${isVisible ? "" : "pointer-events-none opacity-0"}`}
+        >
 
             <img
                 className="absolute inset-0 h-full w-full object-cover blur-[10px] pointer-events-none"
@@ -113,7 +135,14 @@ const PlayerProgress = ({ song, progress, audioRef, onExpand }) => {
             </div>
 
             <div className="absolute right-3 top-1/2 -translate-y-1/2 z-[1] flex items-center gap-1.5 sm:gap-2">
-                <IoHeart className={svgs} />
+                <button
+                    type="button"
+                    onClick={handleLike}
+                    aria-label={liked ? "Remove from liked songs" : "Add to liked songs"}
+                    title={liked ? "Remove from liked songs" : "Add to liked songs"}
+                >
+                    {liked ? <IoHeart className={`${svgs} text-pink-400`} /> : <IoHeartOutline className={svgs} />}
+                </button>
                 <BsThreeDotsVertical className={svgs} />
             </div>
 

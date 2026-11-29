@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
     IoChevronDown,
     IoHeart,
+    IoHeartOutline,
     IoPlayBack,
     IoPlay,
     IoPause,
@@ -14,6 +15,13 @@ import {
 import { BsThreeDotsVertical } from "react-icons/bs";
 
 import Queue from "./Queue";
+import {
+    getFavoriteArtistIds,
+    isSongLiked,
+    subscribeToLibraryChanges,
+    toggleFavoriteArtist,
+    toggleLikedSong,
+} from "../../services/libraryStorage";
 
 
 const ExpandedPlayer = ({
@@ -22,9 +30,9 @@ const ExpandedPlayer = ({
     audioRef,
 
     isPlaying,
-    setIsPlaying,
 
-    setIsExpanded,
+    compactPlayerRef,
+    onCollapse,
     handlePlayPause,
     handlePrev,
     handleNext,
@@ -35,8 +43,6 @@ const ExpandedPlayer = ({
 
     const [activeSection, setActiveSection] = useState(null);
 
-    const [isAnimating, setIsAnimating] = useState(false);
-
     const [currentTime, setCurrentTime] = useState(0);
 
     const [hoverProgress, setHoverProgress] = useState(null);
@@ -46,6 +52,11 @@ const ExpandedPlayer = ({
     const [isOverflowing, setIsOverflowing] = useState(false);
 
     const [scrollDistance, setScrollDistance] = useState(0);
+    const [liked, setLiked] = useState(() => isSongLiked(song?.id));
+    const [favoriteArtistIds, setFavoriteArtistIds] = useState(getFavoriteArtistIds);
+    const panelRef = useRef(null);
+    const contentRef = useRef(null);
+    const isClosingRef = useRef(false);
 
 
     /*
@@ -87,6 +98,16 @@ const ExpandedPlayer = ({
 
     }, [song?.name]);
 
+    useEffect(() => {
+        const refreshLibraryState = () => {
+            setLiked(isSongLiked(song?.id));
+            setFavoriteArtistIds(getFavoriteArtistIds());
+        };
+
+        refreshLibraryState();
+        return subscribeToLibraryChanges(refreshLibraryState);
+    }, [song?.id]);
+
 
     /*
     ------------------------------------------------
@@ -119,19 +140,41 @@ const ExpandedPlayer = ({
     }, [audioRef, song]);
 
 
-    /*
-    ------------------------------------------------
-    OPEN ANIMATION
-    ------------------------------------------------
-    */
+    useLayoutEffect(() => {
+        const panel = panelRef.current;
+        const compact = compactPlayerRef?.current;
+        if (!panel || !compact || typeof panel.animate !== "function") return undefined;
 
-    useEffect(() => {
+        const from = compact.getBoundingClientRect();
+        const to = panel.getBoundingClientRect();
+        if (!from.width || !from.height || !to.width || !to.height) return undefined;
 
-        requestAnimationFrame(() => {
-            setIsAnimating(true);
-        });
+        const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 520;
+        const startTransform = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`;
+        const finalRadius = window.getComputedStyle(panel).borderRadius;
 
-    }, []);
+        const panelAnimation = panel.animate(
+            [
+                { transform: startTransform, borderRadius: "15px" },
+                { transform: "translate(0, 0) scale(1, 1)", borderRadius: finalRadius },
+            ],
+            { duration, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "both" }
+        );
+
+        const contentAnimation = contentRef.current?.animate(
+            [
+                { opacity: 0.25, transform: "translateY(8px)" },
+                { opacity: 1, transform: "translateY(0)" },
+            ],
+            { duration: 260, delay: Math.min(120, duration / 3), easing: "ease-out", fill: "both" }
+        );
+
+        return () => {
+            panelAnimation.cancel();
+            contentAnimation?.cancel();
+        };
+
+    }, [compactPlayerRef]);
 
 
     /*
@@ -141,13 +184,56 @@ const ExpandedPlayer = ({
     */
 
     const handleClose = () => {
+        const panel = panelRef.current;
+        const compact = compactPlayerRef?.current;
 
-        setIsAnimating(false);
+        if (!panel || !compact || typeof panel.animate !== "function") {
+            onCollapse();
+            return;
+        }
+        if (isClosingRef.current) return;
+        isClosingRef.current = true;
 
-        setTimeout(() => {
-            setIsExpanded(true);
-        }, 500);
+        const from = panel.getBoundingClientRect();
+        const to = compact.getBoundingClientRect();
+        const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 520;
+        const endTransform = `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${to.width / from.width}, ${to.height / from.height})`;
+        const currentRadius = window.getComputedStyle(panel).borderRadius;
 
+        const contentAnimation = contentRef.current?.animate(
+            [
+                { opacity: 1, transform: "translateY(0)" },
+                { opacity: 0.15, transform: "translateY(8px)" },
+            ],
+            { duration: Math.min(180, duration), easing: "ease-in", fill: "both" }
+        );
+
+        const panelAnimation = panel.animate(
+            [
+                { transform: "translate(0, 0) scale(1, 1)", borderRadius: currentRadius },
+                { transform: endTransform, borderRadius: "15px" },
+            ],
+            { duration, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "both" }
+        );
+
+        panelAnimation.onfinish = () => {
+            contentAnimation?.cancel();
+            onCollapse();
+        };
+
+    };
+
+    const artists = song?.artists?.all?.length
+        ? song.artists.all
+        : [...(song?.artists?.primary || []), ...(song?.artists?.featured || [])];
+
+    const handleLike = () => {
+        setLiked(toggleLikedSong(song?.id));
+    };
+
+    const handleFavoriteArtist = (artistId) => {
+        toggleFavoriteArtist(artistId);
+        setFavoriteArtistIds(getFavoriteArtistIds());
     };
 
 
@@ -243,11 +329,12 @@ const ExpandedPlayer = ({
             {/* Main Player */}
 
             <div
-                className={`
+                ref={panelRef}
+                className="
                     relative
                     pointer-events-auto
                     overflow-hidden
-                    origin-bottom
+                    origin-top-left
 
                     border
                     border-white/10
@@ -259,50 +346,22 @@ const ExpandedPlayer = ({
 
                     shadow-2xl
 
-                    transition-all
-                    duration-500
-                    ease-[cubic-bezier(0.22,1,0.36,1)]
+                    w-full
+                    sm:w-full
+                    lg:w-[48%]
 
-                    ${
-                        isAnimating
+                    bottom-[-14px]
+                    sm:bottom-[-14px]
+                    lg:bottom-2
 
-                            ? `
-                                w-full
-                                sm:w-full
-                                lg:w-[48%]
+                    h-screen
+                    sm:h-screen
+                    lg:h-[85vh]
 
-                                bottom-[-14px]
-
-                                h-screen
-                                sm:h-screen
-                                lg:h-[85vh]
-
-                                opacity-100
-
-                                rounded-2xl
-
-                                sm:bottom-[-14px]
-
-                                lg:bottom-2
-
-                                sm:rounded-[20px]
-
-                                lg:rounded-[30px]
-                            `
-
-                            : `
-                                w-[45%]
-                                sm:w-[38%]
-                                lg:w-[35%]
-
-                                h-[60px]
-
-                                opacity-50
-
-                                rounded-[15px]
-                            `
-                    }
-                `}
+                    rounded-2xl
+                    sm:rounded-[20px]
+                    lg:rounded-[30px]
+                "
             >
 
                 {/* Background */}
@@ -335,6 +394,7 @@ const ExpandedPlayer = ({
                 {/* Main Content */}
 
                 <div
+                    ref={contentRef}
                     className="
                         relative
                         z-10
@@ -422,38 +482,58 @@ const ExpandedPlayer = ({
 
                     <div
                         className="
-                            flex
-                            justify-center
+                            relative
+                            mx-auto
                             mt-4
                             sm:mt-6
+                            h-[52vw]
+                            w-[52vw]
+                            max-h-[280px]
+                            max-w-[280px]
                             shrink-0
+                            sm:h-60
+                            sm:w-60
+                            lg:h-64
+                            lg:w-64
                         "
                     >
-
                         <img
                             src={song?.image?.[2]?.url}
                             alt="Album"
-                            className="
-                                w-[52vw]
-                                h-[52vw]
-
-                                max-w-[280px]
-                                max-h-[280px]
-
-                                sm:w-60
-                                sm:h-60
-
-                                lg:w-64
-                                lg:h-64
-
-                                object-cover
-
-                                rounded-[18px]
-
-                                shadow-2xl
-                            "
+                            className="h-full w-full rounded-[18px] object-cover shadow-2xl"
                         />
 
+                        {artists.slice(0, 3).map((artist, index) => {
+                            const isFavorite = favoriteArtistIds.includes(String(artist.id));
+                            const placements = [
+                                "left-[-18px] top-[16%]",
+                                "right-[-18px] top-[43%]",
+                                "left-[-18px] bottom-[12%]",
+                            ];
+                            const artistImage = artist.image?.[2]?.url
+                                || artist.image?.[0]?.url
+                                || song?.image?.[0]?.url;
+
+                            return (
+                                <div key={artist.id} className={`absolute z-20 ${placements[index]}`}>
+                                    <img
+                                        src={artistImage}
+                                        alt={artist.name}
+                                        title={artist.name}
+                                        className="h-10 w-10 rounded-full border-2 border-white/90 bg-zinc-800 object-cover shadow-xl sm:h-11 sm:w-11"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => handleFavoriteArtist(artist.id)}
+                                        aria-label={`${isFavorite ? "Remove" : "Add"} ${artist.name} ${isFavorite ? "from" : "to"} favorite artists`}
+                                        title={`${isFavorite ? "Remove" : "Add"} ${artist.name} ${isFavorite ? "from" : "to"} favorite artists`}
+                                        className="absolute -bottom-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-black/70 bg-white text-[11px] text-black shadow-md transition hover:scale-110"
+                                    >
+                                        {isFavorite ? <IoHeart className="text-pink-500" /> : <IoHeartOutline />}
+                                    </button>
+                                </div>
+                            );
+                        })}
                     </div>
 
 
@@ -532,34 +612,23 @@ const ExpandedPlayer = ({
 
                     {/* Now Playing */}
 
-                    <div
-                        className="
-                            flex
-                            justify-between
-                            items-center
-                            mt-4
-                            shrink-0
-                        "
-                    >
+                    <div className="mt-4 grid shrink-0 grid-cols-3 items-center">
 
-                        <IoHeart
-                            className="
-                                text-2xl
-                                text-white/50
-                                cursor-pointer
-                                hover:text-white
-                                transition-colors
-                            "
-                        />
-
-                        <span
-                            className="
-                                text-xs
-                                text-white/30
-                            "
+                        <button
+                            type="button"
+                            onClick={handleLike}
+                            aria-label={liked ? "Remove from liked songs" : "Add to liked songs"}
+                            title={liked ? "Remove from liked songs" : "Add to liked songs"}
+                            className="text-2xl text-white/50 transition-colors hover:text-white"
                         >
+                            {liked ? <IoHeart className="text-pink-400" /> : <IoHeartOutline />}
+                        </button>
+
+                        <span className="text-center text-xs text-white/30">
                             Now Playing
                         </span>
+
+                        <span aria-hidden="true" />
 
                     </div>
 
